@@ -65,7 +65,7 @@
 </head>
 <body class="bg-cream text-stone-900 font-sans min-h-screen flex flex-col antialiased selection:bg-brandAmber selection:text-white">
 
-  <!-- TOP HEADER / NAV (WITH PERSISTENT LAST AUDIT PRINT BADGE) -->
+  <!-- TOP HEADER / NAV -->
   <header class="bg-white/95 backdrop-blur border-b border-cream-border sticky top-0 z-40 px-4 py-3 sm:px-6 shadow-sm">
     <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-3">
@@ -96,6 +96,12 @@
             <i class="fa-solid fa-clock-rotate-left text-[10px]"></i> Today
           </button>
         </div>
+
+        <!-- THE CASSIE BUTTON -->
+        <button onclick="runCassieExport()" title="Export CSV from Last Audit Print to Today with $0 balances hidden" class="px-3 py-1.5 bg-brandAmber hover:bg-brandAmber-hover active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-sm transition-all">
+          <i class="fa-solid fa-file-export"></i>
+          <span>The Cassie Button</span>
+        </button>
 
         <!-- VIEW TABS -->
         <nav class="flex items-center gap-1 bg-cream-dark p-1 rounded-xl border border-cream-border text-xs sm:text-sm font-medium">
@@ -279,9 +285,10 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
-          <button type="button" id="btn-toggle-zero" onclick="toggleHideZeroBalances()" class="px-3.5 py-2 bg-cream-dark hover:bg-cream-border border border-cream-border text-stone-700 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm transition-all">
-            <i id="icon-toggle-zero" class="fa-regular fa-eye-slash text-stone-500"></i>
-            <span id="label-toggle-zero">Hide $0 Balances</span>
+          <!-- DEFAULT ACTIVE: HIDE $0 BALANCES -->
+          <button type="button" id="btn-toggle-zero" onclick="toggleHideZeroBalances()" class="px-3.5 py-2 bg-brandGreen text-white border border-brandGreen-border rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm transition-all">
+            <i id="icon-toggle-zero" class="fa-solid fa-filter text-white"></i>
+            <span id="label-toggle-zero">Active Charges Only</span>
           </button>
 
           <div class="relative">
@@ -366,7 +373,7 @@
       </div>
     </div>
 
-    <!-- VIEW 3: GENERAL CHARGE HISTORY (WITH INLINE AUDIT NOTES) -->
+    <!-- VIEW 3: GENERAL CHARGE HISTORY -->
     <div id="view-history" class="hidden space-y-4">
       <div class="bg-white border border-cream-border p-4 sm:p-5 rounded-2xl shadow-sm space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
@@ -440,7 +447,7 @@
       </div>
     </div>
 
-    <!-- VIEW 4: AUDIT CALENDAR (WITH ACTIVE DAY HIGHLIGHT & MISSING BATCH CONTROLS) -->
+    <!-- VIEW 4: AUDIT CALENDAR -->
     <div id="view-calendar" class="hidden space-y-5">
       <div class="flex flex-wrap items-center justify-between gap-4 bg-white border border-cream-border p-4 sm:p-5 rounded-2xl shadow-sm">
         <div>
@@ -550,7 +557,7 @@
     </div>
   </main>
 
-  <!-- MODAL: DATE RANGE / SINGLE DATE POPUP CALENDAR (WITH TODAY HIGHLIGHT) -->
+  <!-- MODAL: DATE RANGE / SINGLE DATE POPUP CALENDAR -->
   <div id="range-picker-modal" class="fixed inset-0 z-50 bg-stone-900/40 backdrop-blur-sm hidden flex items-center justify-center p-4">
     <div class="bg-white border border-cream-border rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
       <div class="flex items-center justify-between border-b border-cream-border pb-3">
@@ -681,7 +688,8 @@
     let balanceRange = 'month';
     let selectedDrilldownDate = null;
 
-    let hideZeroBalances = false;
+    // Default to hiding $0 balances on the Monthly Sheet
+    let hideZeroBalances = true;
     let historyFilter = 'all';
 
     let lastAuditDate = localStorage.getItem('rbo_last_audit_date') || null;
@@ -780,6 +788,9 @@
       updateTotalResidentsBadge();
     }
 
+    // ===================================================
+    // AUDIT PRINT DATE & THE CASSIE BUTTON
+    // ===================================================
     function updateNavAuditDateDisplay() {
       const display = document.getElementById('nav-last-audit-display');
       if (!display) return;
@@ -805,6 +816,35 @@
       setAuditPrintDate(todayISO);
     }
 
+    function runCassieExport() {
+      if (!lastAuditDate) {
+        alert('Please set a "Last Audit Print" date first so the system knows where to start the report.');
+        openSingleDatePicker('audit');
+        return;
+      }
+
+      // 1. Set Monthly Sheet range from Last Audit Print -> Today
+      summaryRange = { start: lastAuditDate, end: todayISO };
+      updateRangeDisplayBadges();
+
+      // 2. Force $0 balances to be hidden
+      if (!hideZeroBalances) {
+        toggleHideZeroBalances();
+      } else {
+        renderSummarySheet();
+      }
+
+      // 3. Switch to Monthly Sheet so she sees the exact table being exported
+      switchView('summary');
+
+      // 4. Trigger the CSV download immediately
+      exportToCSV();
+      showToast(`Exported Cassie's report (${formatWrittenDate(lastAuditDate)} – Today)`);
+    }
+
+    // ===================================================
+    // STEP 1: PRESET CONTROLS
+    // ===================================================
     function toggleNoDate(isChecked) {
       batchPreset.noDate = isChecked;
       const btn = document.getElementById('preset-date-btn');
@@ -930,6 +970,9 @@
       renderResidentsGrid();
     }
 
+    // ===================================================
+    // DUPLICATE & AUDIT DETECTION
+    // ===================================================
     function isDuplicateCharge(charge) {
       if (!charge) return false;
       if (charge.charge_type !== 'Room Charge') return false;
@@ -970,6 +1013,9 @@
       return unresolvedIds.size;
     }
 
+    // ===================================================
+    // CHARGE ACTIONS & COMPACT 2-COLUMN LIST
+    // ===================================================
     async function addQuickCharge(residentId) {
       const resident = residents.find(r => String(r.id) === String(residentId));
       if (!resident) return;
@@ -1671,7 +1717,6 @@
             <td class="py-3 px-3 text-stone-600">${cleanType}</td>
             <td class="py-3 px-4 text-right font-black text-brandAmber">$${Number(c.amount).toFixed(2)}</td>
 
-            <!-- INLINE AUDIT NOTES & RESOLUTION STATUS -->
             <td class="py-2.5 px-4 text-center">
               ${hasIssue ? `
                 <div class="flex flex-col gap-1.5 max-w-[220px] mx-auto">
@@ -1683,7 +1728,6 @@
                     ${isResolved ? `<span class="text-[10px] text-emerald-700 font-sans font-semibold">Approved</span>` : `<span class="text-[10px] text-amber-700 font-sans font-semibold">Needs Review</span>`}
                   </div>
 
-                  <!-- INLINE NOTES INPUT -->
                   <div class="relative">
                     <input type="text" value="${c.resolution_note || ''}" placeholder="Add review / resolution note..." onchange="updateChargeNote('${c.id}', this.value)" class="w-full bg-white border ${c.resolution_note ? 'border-cream-borderDark bg-stone-50/50' : 'border-dashed border-stone-300'} focus:border-brandGreen rounded-lg px-2 py-1 text-[11px] text-stone-800 placeholder-stone-400 outline-none font-sans transition-all">
                   </div>
@@ -1747,7 +1791,7 @@
     }
 
     // ===================================================
-    // VIEW 4: AUDIT CALENDAR (WITH ACTIVE DAY HIGHLIGHT & MISSING BATCH CONTROLS)
+    // VIEW 4: AUDIT CALENDAR
     // ===================================================
     function setCalendarToCurrentMonth() {
       const now = new Date();
@@ -2087,7 +2131,6 @@
           }
         }
 
-        // Highlight today in picker with an amber ring & dot if not already selected
         let todayClasses = '';
         if (isToday && dateISO !== pickerSelection.start && dateISO !== pickerSelection.end) {
           todayClasses = 'ring-1 ring-brandAmber font-bold text-brandAmber bg-amber-50/50';
