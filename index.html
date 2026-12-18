@@ -98,7 +98,7 @@
         </div>
 
         <!-- THE CASSIE BUTTON -->
-        <button onclick="runCassieExport()" title="Export CSV from Last Audit Print to Today with $0 balances hidden" class="px-3 py-1.5 bg-brandAmber hover:bg-brandAmber-hover active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-sm transition-all">
+        <button onclick="runCassieExport()" title="Export CSV from day after Last Audit Print to Today with $0 balances hidden" class="px-3 py-1.5 bg-brandAmber hover:bg-brandAmber-hover active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-sm transition-all">
           <i class="fa-solid fa-file-export"></i>
           <span>The Cassie Button</span>
         </button>
@@ -499,7 +499,7 @@
             <div class="relative">
               <select id="drilldown-sort-by" onchange="renderDrilldownTable()" class="bg-cream-dark border border-cream-border rounded-xl pl-3 pr-7 py-1.5 text-stone-800 text-xs font-medium focus:outline-none focus:border-brandGreen appearance-none cursor-pointer">
                 <option value="room">Sort: Room #</option>
-                <option value="meal">Sort: Meal Period (Bkt $\rightarrow$ Din)</option>
+                <option value="meal">Sort: Meal Period (Bkt → Din)</option>
                 <option value="name">Sort: Resident (A-Z)</option>
                 <option value="amount">Sort: Amount ($)</option>
               </select>
@@ -708,6 +708,14 @@
       return `${yr}-${mo}-${da}`;
     }
 
+    function getNextDayISO(isoString) {
+      if (!isoString) return firstDayThisMonth;
+      const [year, month, day] = isoString.split('-').map(Number);
+      const d = new Date(year, month - 1, day);
+      d.setDate(d.getDate() + 1);
+      return getFormattedDate(d);
+    }
+
     function formatWrittenDate(isoString) {
       if (!isoString) return 'No Date Recorded';
       const [year, month, day] = isoString.split('-').map(Number);
@@ -723,11 +731,12 @@
     const todayISO = getFormattedDate(todayObj);
 
     const firstDayThisMonth = getFormattedDate(new Date(todayObj.getFullYear(), todayObj.getMonth(), 1));
-    const lastDayThisMonth = getFormattedDate(new Date(todayObj.getFullYear(), todayObj.getMonth() + 1, 0));
 
-    let summaryRange = { start: firstDayThisMonth, end: lastDayThisMonth };
-    let historyRange = { start: firstDayThisMonth, end: lastDayThisMonth };
-    let calendarRange = { start: firstDayThisMonth, end: lastDayThisMonth };
+    // Default all date ranges from day after Last Audit Print through Today
+    const defaultStartISO = lastAuditDate ? getNextDayISO(lastAuditDate) : firstDayThisMonth;
+    let summaryRange = { start: defaultStartISO, end: todayISO };
+    let historyRange = { start: defaultStartISO, end: todayISO };
+    let calendarRange = { start: defaultStartISO, end: todayISO };
 
     let pickerMode = 'range';
     let pickerTarget = 'summary';
@@ -769,6 +778,10 @@
           if (!resSettings.error && resSettings.data && resSettings.data.last_audit_date) {
             lastAuditDate = resSettings.data.last_audit_date;
             localStorage.setItem('rbo_last_audit_date', lastAuditDate);
+            const cloudStart = getNextDayISO(lastAuditDate);
+            summaryRange = { start: cloudStart, end: todayISO };
+            historyRange = { start: cloudStart, end: todayISO };
+            calendarRange = { start: cloudStart, end: todayISO };
           }
 
           document.getElementById('sync-text').textContent = 'Live Cloud Sync';
@@ -801,6 +814,14 @@
       lastAuditDate = isoDate;
       localStorage.setItem('rbo_last_audit_date', isoDate);
       updateNavAuditDateDisplay();
+
+      const newStart = getNextDayISO(isoDate);
+      summaryRange = { start: newStart, end: todayISO };
+      historyRange = { start: newStart, end: todayISO };
+      calendarRange = { start: newStart, end: todayISO };
+      updateRangeDisplayBadges();
+      renderCurrentView();
+
       showToast(`Last audit print recorded: ${formatWrittenDate(isoDate)}`);
 
       if (db) {
@@ -823,8 +844,9 @@
         return;
       }
 
-      // 1. Set Monthly Sheet range from Last Audit Print -> Today
-      summaryRange = { start: lastAuditDate, end: todayISO };
+      // 1. Set Monthly Sheet range from day after Last Audit Print -> Today
+      const exportStart = getNextDayISO(lastAuditDate);
+      summaryRange = { start: exportStart, end: todayISO };
       updateRangeDisplayBadges();
 
       // 2. Force $0 balances to be hidden
@@ -839,7 +861,7 @@
 
       // 4. Trigger the CSV download immediately
       exportToCSV();
-      showToast(`Exported Cassie's report (${formatWrittenDate(lastAuditDate)} – Today)`);
+      showToast(`Exported Cassie's report (${formatWrittenDate(exportStart)} – Today)`);
     }
 
     // ===================================================
